@@ -4,53 +4,61 @@ const Transaction = require('../models/Transaction');
 
 const router = express.Router();
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-
 router.post('/create-checkout-session', async (req, res) => {
   try {
     const amount = Number(req.body.amount);
-    const donorName = typeof req.body.donorName === 'string' && req.body.donorName.trim()
-      ? req.body.donorName.trim()
-      : 'Anonymous';
+    const donorName =
+      typeof req.body.donorName === 'string' && req.body.donorName.trim()
+        ? req.body.donorName.trim()
+        : 'Anonymous';
 
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ error: 'A valid positive donation amount is required.' });
+    if (!Number.isFinite(amount) || amount < 50) {
+      return res.status(400).json({ error: 'Minimum donation amount is ₹50.' });
     }
 
-    const donation = await Transaction.create({
-      ngoId: req.body.ngoId || 'GLOBAL_PLATFORM_DONATION',
-      donorName,
-      amount,
-      status: 'Pending'
-    });
+    const rawNgoId = req.body.ngoId;
+    const validNgoId =
+      rawNgoId && mongoose.Types.ObjectId.isValid(rawNgoId)
+        ? rawNgoId
+        : 'GLOBAL_PLATFORM_DONATION';
 
     const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
-      line_items: [{
-        price_data: {
-          currency: 'inr',
-          unit_amount: Math.round(amount * 100),
-          product_data: { name: 'Donation to NGOSphere' }
+      payment_method_types: ['card'],
+      line_items: [
+        {
+          price_data: {
+            currency: 'inr',
+            product_data: { name: 'NGOSphere Donation' },
+            unit_amount: Math.round(amount * 100),
+          },
+          quantity: 1,
         },
-        quantity: 1
-      }],
+      ],
       metadata: {
-        donationId: donation._id.toString(),
+        ngoId: validNgoId,
         donorName,
-        ngoId: donation.ngoId ? donation.ngoId.toString() : 'GLOBAL_PLATFORM_DONATION'
       },
-      success_url: `${clientUrl}/?donation=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${clientUrl}/?donation=cancelled`,
+      success_url: `${clientUrl}/?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${clientUrl}/?payment=cancelled`,
     });
 
-    await Transaction.updateOne({ _id: donation._id }, { $set: { stripeSessionId: session.id } });
-    return res.json({ url: session.url });
+    await Transaction.create({
+      ngoId: validNgoId,
+      donorName,
+      amount,
+      stripeSessionId: session.id,
+      status: 'Pending',
+    });
+
+    return res.status(200).json({ url: session.url });
   } catch (err) {
-    console.error('Stripe Checkout creation failed:', err);
+    console.error('Stripe checkout error:', err);
     return res.status(500).json({ error: 'Could not create Stripe checkout session.' });
   }
 });
-
 async function stripeWebhookHandler(req, res) {
   const signature = req.headers['stripe-signature'];
   let event;
