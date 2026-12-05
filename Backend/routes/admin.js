@@ -25,13 +25,23 @@ router.get('/demo-data', authenticateJWT, requireRole('demo'), (req, res) => {
   });
 });
 
-// PUT /api/admin/approve/:id
-router.put('/approve/:id', authenticateJWT, requireRole('admin'), async (req, res) => {
+// PATCH & PUT /api/admin/approve/:id
+const approveNgo = async (req, res) => {
   try {
-    await NGO.findByIdAndUpdate(req.params.id, { status: 'Approved' });
-    res.json({ message: 'Approved' });
-  } catch (err) { res.status(500).json({ error: err.message }); }
-});
+    const ngo = await NGO.findByIdAndUpdate(
+      req.params.id,
+      { status: 'Approved' },
+      { new: true }
+    );
+    if (!ngo) return res.status(404).json({ error: 'NGO not found' });
+    res.json({ message: 'Approved', ngo });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+router.patch('/approve/:id', authenticateJWT, requireRole('admin'), approveNgo);
+router.put('/approve/:id', authenticateJWT, requireRole('admin'), approveNgo);
 
 // DELETE /api/admin/delete/:id
 router.delete('/delete/:id', authenticateJWT, requireRole('admin'), async (req, res) => {
