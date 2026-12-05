@@ -3,14 +3,15 @@ const NGO = require('../models/NGO');
 const router = express.Router();
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 
-// GET /api/admin/all
-router.get('/all', authenticateJWT, requireRole('admin'), async (req, res) => {
+// GET /api/admin/ngos (keeps /api/admin/all working too)
+router.get(['/ngos', '/all'], authenticateJWT, requireRole('admin'), async (req, res) => {
   try {
     const ngos = await NGO.find();
     res.json(ngos);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
-
 router.get('/demo-data', authenticateJWT, requireRole('demo'), (req, res) => {
   res.json({
     ngos: [
